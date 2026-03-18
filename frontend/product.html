@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Product Details | BoardNest</title>
+  <link rel="stylesheet" href="assets/style.css">
+  <style>
+    .product-grid {
+      display: grid;
+      grid-template-columns: 1fr 400px;
+      gap: 30px;
+      margin-top: 20px;
+    }
+    @media (max-width: 850px) {
+      .product-grid { grid-template-columns: 1fr; }
+    }
+    .product-image {
+      width: 100%;
+      border-radius: 12px;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+      object-fit: cover;
+      max-height: 500px;
+    }
+    .price-tag {
+      font-size: 2rem;
+      font-weight: 700;
+      color: #2c3e50;
+      margin: 15px 0;
+    }
+    .checkout-box {
+      background: #f8f9fa;
+      border: 1px solid #e0e0e0;
+      padding: 25px;
+      border-radius: 12px;
+      box-shadow: 0 2px 4px rgba(0,0,0,0.05);
+    }
+    .stripe-btn {
+      background-color: #635bff;
+      color: white;
+      width: 100%;
+      padding: 14px;
+      border: none;
+      border-radius: 6px;
+      font-size: 1.1rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background-color 0.2s;
+    }
+    .stripe-btn:hover {
+      background-color: #4339ca;
+    }
+    .stripe-btn:disabled {
+      background-color: #9ca3af;
+      cursor: not-allowed;
+    }
+  </style>
+</head>
+
+<body>
+  <header>
+    <div class="container" style="display:flex; justify-content:space-between; align-items:center;">
+      <div class="logo"><strong>BoardNest</strong></div>
+      <nav>
+        <a href="index.html">Home</a>
+        <a href="products.html">Products</a>
+        <a href="add-product.html">Add Product</a>
+        <a href="orders.html" style="margin-right:0;">Orders</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    <div id="content">
+      <div class="text-muted">Loading game details...</div>
+    </div>
+  </main>
+
+  <footer class="container" style="margin-top: 50px; border-top: 1px solid #eee; padding-top: 20px;">
+    <div style="display:flex; justify-content:space-between; flex-wrap:wrap; gap:10px;">
+      <span>© 2026 BoardNest</span>
+      <span>Gisma B204 Assessment Project</span>
+    </div>
+  </footer>
+
+  <script src="./js/api.js"></script>
+
+  <script>
+    const content = document.getElementById("content");
+    let currentProduct = null;
+
+    function getIdFromUrl() {
+      const params = new URLSearchParams(window.location.search);
+      return params.get("id");
+    }
+
+    async function loadProduct() {
+      const id = getIdFromUrl();
+
+      if (!id) {
+        content.innerHTML = `<div class="card">No product selected. <a href="products.html">Return to shop</a></div>`;
+        return;
+      }
+
+      const p = await apiGet(`/products/${id}`);
+
+      if (!p || p.error || p.message) {
+        content.innerHTML = `<div class="card">Error loading product.</div>`;
+        return;
+      }
+
+      currentProduct = p;
+
+      content.innerHTML = `
+        <div class="product-grid">
+          <div class="product-info">
+            <h1 style="margin-bottom:0;">${p.name}</h1>
+            <div class="price-tag">€${Number(p.price).toFixed(2)}</div>
+            <p style="font-size:1.1rem; line-height:1.7; color:#555; margin-bottom:30px;">
+              ${p.description || "No description available for this board game."}
+            </p>
+
+            <div class="checkout-box">
+              <h3 style="margin-top:0;">Secure Checkout</h3>
+              <p class="text-muted" style="font-size:0.9rem; margin-bottom: 20px;">
+                Pay securely using Stripe Test Mode. <br>
+                <strong>Test Card: 4242 4242 4242 4242</strong>
+              </p>
+              <button id="stripe-checkout-btn" class="stripe-btn">
+                Purchase for €${Number(p.price).toFixed(2)}
+              </button>
+            </div>
+
+            <a href="products.html" class="btn-outline" style="margin-top:20px; display:inline-block;">
+              ← Back to Collection
+            </a>
+          </div>
+
+          <div class="product-visual">
+            <img
+              src="${p.image || 'https://via.placeholder.com/400x500?text=BoardNest+Game'}"
+              alt="${p.name}"
+              class="product-image"
+              onerror="this.src='https://via.placeholder.com/400x500?text=BoardNest+Game'">
+          </div>
+        </div>
+      `;
+
+      document
+        .getElementById("stripe-checkout-btn")
+        .addEventListener("click", handleStripeCheckout);
+    }
+
+    async function handleStripeCheckout() {
+      const btn = document.getElementById("stripe-checkout-btn");
+
+      if (!currentProduct) {
+        alert("Product not loaded yet.");
+        return;
+      }
+
+      btn.innerText = "Processing...";
+      btn.disabled = true;
+
+      try {
+        const response = await fetch("/api/checkout/stripe", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            productId: currentProduct._id,
+            name: currentProduct.name,
+            price: Number(currentProduct.price)
+          })
+        });
+
+        const data = await response.json();
+
+        if (!response.ok) {
+          throw new Error(data.error || "Failed to initialize checkout session.");
+        }
+
+        if (data.url) {
+          window.location.href = data.url;
+        } else {
+          throw new Error("Stripe session URL not returned.");
+        }
+      } catch (err) {
+        console.error("Checkout Error:", err);
+        alert("Payment Error: " + err.message);
+        btn.innerText = `Purchase for €${Number(currentProduct.price).toFixed(2)}`;
+        btn.disabled = false;
+      }
+    }
+
+    loadProduct();
+  </script>
+</body>
+</html>

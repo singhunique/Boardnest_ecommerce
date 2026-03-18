@@ -1,0 +1,28 @@
+version: "3.9"
+
+services:
+  mongodb:
+    image: mongo:7
+    container_name: boardnest-mongodb
+    restart: unless-stopped
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongo_data:/data/db
+
+  app:
+    build: .
+    container_name: boardnest-app
+    restart: unless-stopped
+    ports:
+      - "5000:5000"
+    depends_on:
+      - mongodb
+    working_dir: /app/backend
+    command: node server.js
+    environment:
+      - PORT=5000
+      - MONGO_URI=mongodb://mongodb:27017/ecommerce
+
+volumes:
+  mongo_data:

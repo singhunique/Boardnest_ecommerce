@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Orders | BoardNest</title>
+  <link rel="stylesheet" href="assets/style.css">
+  <style>
+    .notice {
+      margin: 16px 0 22px;
+      padding: 14px 16px;
+      border-radius: 10px;
+      font-weight: 600;
+    }
+
+    .notice.info {
+      background: #eef4ff;
+      color: #1d4ed8;
+      border: 1px solid #bfdbfe;
+    }
+
+    .notice.success {
+      background: #ecfdf5;
+      color: #166534;
+      border: 1px solid #bbf7d0;
+    }
+
+    .notice.error {
+      background: #fef2f2;
+      color: #b91c1c;
+      border: 1px solid #fecaca;
+    }
+
+    .order-card {
+      border-left: 5px solid #635bff;
+      background: #fff;
+      padding: 20px;
+      margin-bottom: 15px;
+      border-radius: 8px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.05);
+    }
+
+    .status-badge {
+      background: #dcfce7;
+      color: #166534;
+      padding: 4px 12px;
+      border-radius: 20px;
+      font-size: 0.85rem;
+      font-weight: bold;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="container" style="display:flex; justify-content:space-between; align-items:center;">
+      <div class="logo"><strong>BoardNest</strong></div>
+      <nav>
+        <a href="index.html">Home</a>
+        <a href="products.html">Products</a>
+        <a href="add-product.html">Add Product</a>
+        <a href="orders.html">Orders</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:20px;">
+      <h1>Order History</h1>
+      <button class="btn-outline" onclick="loadOrders()">Refresh List</button>
+    </div>
+
+    <div id="paymentNotice"></div>
+    <div id="orderList">
+      <div class="text-muted">Loading your purchase history...</div>
+    </div>
+  </main>
+
+  <script>
+    function showNotice(message, type = "info") {
+      document.getElementById("paymentNotice").innerHTML = `
+        <div class="notice ${type}">${message}</div>
+      `;
+    }
+
+    async function checkPaymentSuccess() {
+      const params = new URLSearchParams(window.location.search);
+      const status = params.get("status");
+      const productId = params.get("productId");
+      const name = params.get("name");
+      const price = params.get("price");
+
+      if (!(status === "success" && productId && name && price)) {
+        await loadOrders();
+        return;
+      }
+
+      const orderKey = `${productId}_${price}_${name}`;
+
+      showNotice("Payment successful. Saving your order to the database...", "info");
+
+      try {
+        if (sessionStorage.getItem("stripe_order_saved") !== orderKey) {
+          const response = await fetch("/api/checkout/save-order", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json"
+            },
+            body: JSON.stringify({
+              productId,
+              name,
+              price: Number(price)
+            })
+          });
+
+          const data = await response.json();
+
+          if (!response.ok || !data.success) {
+            throw new Error(data.error || "Failed to save order.");
+          }
+
+          sessionStorage.setItem("stripe_order_saved", orderKey);
+
+          showNotice(
+            `Order saved successfully. Product: ${data.order.products[0].name} | Amount: €${Number(data.order.totalAmount).toFixed(2)}`,
+            "success"
+          );
+        } else {
+          showNotice("Payment was already saved earlier.", "success");
+        }
+
+        window.history.replaceState({}, document.title, "/orders.html");
+      } catch (err) {
+        console.error("Failed to save order:", err);
+        showNotice("Payment succeeded, but order was not saved: " + err.message, "error");
+      }
+
+      await loadOrders();
+    }
+
+    async function loadOrders() {
+      const list = document.getElementById("orderList");
+
+      try {
+        const res = await fetch("/api/orders");
+        const orders = await res.json();
+
+        if (!Array.isArray(orders) || orders.length === 0) {
+          list.innerHTML = `<div class="card">No orders found. Start shopping <a href="products.html">here</a>!</div>`;
+          return;
+        }
+
+        list.innerHTML = orders.map(o => `
+          <div class="order-card">
+            <div style="display:flex; justify-content:space-between; align-items:start; gap:20px; flex-wrap:wrap;">
+              <div>
+                <small class="text-muted">Order ID: ${o._id}</small>
+                <h3 style="margin: 5px 0;">${o.products && o.products[0] ? o.products[0].name : "Board Game"}</h3>
+                <p style="margin:0;">Total: <strong>€${Number(o.totalAmount).toFixed(2)}</strong></p>
+                <p class="text-muted" style="margin-top:8px;">
+                  Method: ${o.paymentMethod || "STRIPE"}<br>
+                  Created: ${new Date(o.createdAt).toLocaleString()}
+                </p>
+              </div>
+              <span class="status-badge">${o.paymentStatus || "PAID"}</span>
+            </div>
+          </div>
+        `).join("");
+      } catch (err) {
+        console.error("Load orders error:", err);
+        list.innerHTML = `<div class="card error">Error loading orders. Is the server running?</div>`;
+      }
+    }
+
+    checkPaymentSuccess();
+  </script>
+</body>
+</html>
